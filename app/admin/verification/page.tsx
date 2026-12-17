@@ -1,3 +1,4 @@
+"use client";
 import { PanelGuard } from "@/components/admin/panel-guard";
 import { RequestQueue } from "@/components/admin/request-queue";
 import { PageHeader } from "@/components/platform/page-header";

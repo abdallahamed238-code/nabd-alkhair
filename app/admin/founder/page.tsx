@@ -1,3 +1,4 @@
+"use client";
 import { FounderPanel } from "@/components/admin/founder-panel";
 import { PanelGuard } from "@/components/admin/panel-guard";
 import { PageHeader } from "@/components/platform/page-header";

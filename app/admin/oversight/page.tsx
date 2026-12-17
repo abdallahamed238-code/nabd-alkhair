@@ -1,3 +1,4 @@
+"use client";
 import { OversightPanel } from "@/components/admin/oversight-panel";
 import { PanelGuard } from "@/components/admin/panel-guard";
 import { PageHeader } from "@/components/platform/page-header";

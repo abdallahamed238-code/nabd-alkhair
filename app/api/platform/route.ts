@@ -1,3 +1,4 @@
+export const runtime = 'edge';
 import { NextResponse } from "next/server";
 import { resolveActor } from "@/lib/server/auth";
 import { dbConfigured, founderUsername } from "@/lib/server/db";

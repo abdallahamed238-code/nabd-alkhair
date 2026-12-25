@@ -1,28 +1,15 @@
 "use client";
 
-// Self-contained Pi client for App Studio custom apps.
-//
-// Auth and user-state talk to the App Studio backend directly over fetch. The `pi` singleton
-// below is the one instance the whole app shares: the auth context logs in through it on
-// startup, and app code reads and writes user state through `pi.userState` from anywhere,
-// no hook needed. Payments, ads, products and purchase balances are served by SDKLite,
-// reached through `usePiAuth().sdk`. The two do not overlap.
-//
-// This file is locked in generated apps. Keep it free of imports other than
-// lib/system-config.ts and type-only imports. Only `pi` and types are exported on purpose:
-// there is exactly one client, and nothing outside this file should build another.
-
 import { PI_NETWORK_CONFIG } from "@/lib/system-config";
 import type { PiAuthResult, UserStateRecord } from "@/lib/sdklite-types";
 
 export type PiUser = PiAuthResult["user"];
 
 export interface PiAuthApi {
-  /** Logs in through Pi and the App Studio backend. Returns the cached user after the first call. */
   login: () => Promise<PiUser>;
   getUser: () => PiUser | null;
+  getToken: () => string | null;
   isLoggedIn: () => boolean;
-  /** Forgets the cached user and token so the next login() authenticates again. */
   reset: () => void;
 }
 
@@ -46,13 +33,7 @@ export interface PiBackendError extends Error {
 
 const AUTH_SCOPES = ["username", "payments"];
 const REQUEST_TIMEOUT_MS = 10_000;
-const AUTH_BASE_PATH = "/pi/auth/v1";
 const USER_STATE_BASE_PATH = "/pi/user-state/v1";
-
-interface LoginResponse {
-  sessionToken: string;
-  user: PiUser;
-}
 
 interface RequestOptions extends RequestInit {
   headers?: Record<string, string>;
@@ -73,11 +54,6 @@ function parseBody(text: string): unknown {
   }
 }
 
-/**
- * Minimal JSON client against the App Studio backend: 10 s timeout so a stalled request fails
- * instead of hanging the login screen, JSON content type only when a body is sent, throws on
- * any non-2xx status, resolves to the parsed JSON body (or null for an empty body).
- */
 async function request<T>(path: string, init: RequestOptions = {}): Promise<T> {
   const response = await fetch(`${PI_NETWORK_CONFIG.BACKEND_URL}${path}`, {
     ...init,
@@ -103,16 +79,10 @@ async function request<T>(path: string, init: RequestOptions = {}): Promise<T> {
   return data as T;
 }
 
-/**
- * Authenticates with the Pi Platform SDK and exchanges the access token for an App Studio
- * session token. `login()` is idempotent: once a user is known it returns immediately, and
- * concurrent callers share one in-flight login so Pi is never prompted twice.
- */
 function createAuth(): AuthSession {
   let user: PiUser | null = null;
   let sessionToken: string | null = null;
   let inflight: Promise<PiUser> | null = null;
-  // Deliberate no-op. Payments are owned by SDKLite, which handles incomplete payments itself.
   const onIncompletePaymentFound = () => {};
 
   async function authenticate(): Promise<PiUser> {
@@ -121,13 +91,8 @@ function createAuth(): AuthSession {
     }
 
     const result = await window.Pi.authenticate(AUTH_SCOPES, onIncompletePaymentFound);
-    const response = await request<LoginResponse>(`${AUTH_BASE_PATH}/login`, {
-      method: "POST",
-      body: JSON.stringify({ accessToken: result.accessToken }),
-    });
-
-    sessionToken = response.sessionToken;
-    user = response.user;
+    sessionToken = result.accessToken;
+    user = result.user;
     return user;
   }
 
@@ -159,6 +124,7 @@ function createAuth(): AuthSession {
     api: {
       login,
       getUser: () => user,
+      getToken: () => sessionToken,
       isLoggedIn: () => user !== null,
       reset,
     },
@@ -167,10 +133,6 @@ function createAuth(): AuthSession {
   };
 }
 
-/**
- * Per-user key/value storage backed by the App Studio backend. Every call logs in first if
- * needed and sends the session token.
- */
 function createUserState(auth: AuthSession): PiUserStateApi {
   async function authedRequest<T>(path: string, init: RequestOptions): Promise<T> {
     await auth.ensureLoggedIn();
@@ -198,20 +160,10 @@ function createUserState(auth: AuthSession): PiUserStateApi {
 
 function buildPiClient(): PiSdk {
   const auth = createAuth();
-  // Frozen so app code cannot replace or monkeypatch the client by accident.
   return Object.freeze({
     auth: Object.freeze(auth.api),
     userState: Object.freeze(createUserState(auth)),
   });
 }
 
-/**
- * The shared Pi client. Import it anywhere in client code:
- *
- *   import { pi } from "@/lib/pi";
- *   await pi.userState.set("save", { level: 4 });
- *
- * User-state calls log in on demand and wait for a login already in progress, so they are
- * safe to call before the auth context has finished starting up.
- */
 export const pi: PiSdk = buildPiClient();

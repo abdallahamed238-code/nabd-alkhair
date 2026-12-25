@@ -1,35 +1,21 @@
 import { ALLOWED_DOCUMENT_TYPES, MAX_DOCUMENT_BYTES, MIME_BY_EXTENSION } from "./platform-config";
-
-type PiWindow = {
-  Pi?: {
-    authenticate: (
-      scopes: string[],
-      onIncomplete: (payment: unknown) => void,
-    ) => Promise<{ accessToken: string }>;
-  };
-};
-
-let tokenPromise: Promise<string | null> | null = null;
+import { pi } from "./pi";
 
 /** Reuses the Pi session of the signed-in user so the server can verify who is calling. */
-export function getPiToken(): Promise<string | null> {
-  if (typeof window === "undefined") return Promise.resolve(null);
-  const pi = (window as unknown as PiWindow).Pi;
-  if (!pi) return Promise.resolve(null);
-  if (!tokenPromise) {
-    tokenPromise = pi
-      .authenticate(["username"], () => {})
-      .then((auth) => auth.accessToken)
-      .catch(() => {
-        tokenPromise = null;
-        return null;
-      });
+export async function getPiToken(): Promise<string | null> {
+  if (typeof window === "undefined") return null;
+  const existing = pi.auth.getToken();
+  if (existing) return existing;
+  try {
+    await pi.auth.login();
+    return pi.auth.getToken();
+  } catch {
+    return null;
   }
-  return tokenPromise;
 }
 
 export function resetPiToken() {
-  tokenPromise = null;
+  pi.auth.reset();
 }
 
 export class ApiError extends Error {
@@ -73,6 +59,7 @@ export async function apiGetState<T>(): Promise<T> {
   }
   return body as T;
 }
+
 export type ActionResult<T = object> = ({ ok: true } & T) | { ok: false; error: string };
 
 export async function apiAction<T = object>(
